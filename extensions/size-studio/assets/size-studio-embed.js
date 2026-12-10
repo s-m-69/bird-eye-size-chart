@@ -131,6 +131,16 @@
   function open(trigger) {
     if (isOpen) return;
     isOpen=true;opener=trigger;previousFocus=document.activeElement;
+    // Read the current variant only from the relevant PDP form. No API requests.
+    if (layer.dataset.bssRedesign === 'true') {
+      try {
+        const images=JSON.parse(root.dataset.bssVariantImages||'{}');
+        const scope=trigger?.closest('.product__info-wrapper') || root.closest('.product__info-wrapper');
+        const ids=scope ? [...scope.querySelectorAll('form[action*="/cart/add"] [name="id"]')].map(el=>el.value).filter(id=>Object.prototype.hasOwnProperty.call(images,id)) : [];
+        const unique=[...new Set(ids)];
+        if(unique.length===1)root.dataset.bssProductImage=images[unique[0]]||root.dataset.bssDefaultProductImage||root.dataset.bssProductImage||'';
+      }catch{/* Keep the original product image when theme markup is ambiguous. */}
+    }
     paint();const comp=getComputedStyle(root);
     for (const name of vars) {
       const value=comp.getPropertyValue(name).trim();
@@ -177,7 +187,7 @@
     if (!isOpen) return;
     if (event.key==='Escape') {event.preventDefault();close();return;}
     if (event.key!=='Tab') return;
-    const controls=[...panel.querySelectorAll('button:not([disabled]), [href], [tabindex="0"]')].filter(el=>el.getClientRects().length);
+    const controls=[...panel.querySelectorAll(layer.dataset.bssMode==='drawer'&&layer.dataset.bssRedesign==='true'?'button:not([disabled]),input:not([disabled]),[href],[tabindex="0"]':'button:not([disabled]), [href], [tabindex="0"]')].filter(el=>el.getClientRects().length);
     if (!controls.length) {event.preventDefault();panel.focus();return;}
     const first=controls[0],last=controls[controls.length-1];
     if (event.shiftKey && (document.activeElement===first || document.activeElement===panel)) {event.preventDefault();last.focus();}

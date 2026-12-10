@@ -3,7 +3,7 @@
   'use strict';
   if (global.__BSS_V12_LOADED__) return;
   global.__BSS_V12_LOADED__ = true;
-  global.__BSS_V12_BUILD__ = '13.0.1';
+  global.__BSS_V12_BUILD__ = '19.0.0';
   const toInches = (n, unit) => unit === 'cm' ? n / 2.54 : n;
   const display = (s) => String(s ?? '').trim();
   const labels = ['Runs small','Runs slightly small','True to size','Runs slightly large','Runs large'];
@@ -217,6 +217,7 @@
   // The Size Studio modal intentionally fits within one viewport; no internal
   // scrolling is needed for ordinary supported product charts.
   function preventBackgroundMotion(event) {
+    if (event.target?.closest?.('[data-bss-mode=drawer][data-bss-redesign=true] .bss__panel') && event.target.closest('[data-bss-mode=drawer][data-bss-redesign=true] .bss__panel').closest('[data-bss-layer]:not([hidden])')) return;
     if (anyVisibleSizeGuide() && event.cancelable) event.preventDefault();
   }
   global.addEventListener('wheel', preventBackgroundMotion, { capture: true, passive: false });
@@ -224,7 +225,7 @@
   doc.addEventListener('keydown', event => {
     if (!anyVisibleSizeGuide()) return;
     if (!['PageDown','PageUp','Home','End','ArrowDown','ArrowUp',' '].includes(event.key)) return;
-    if (event.target?.closest?.('input,textarea,select,[contenteditable="true"]')) return;
+    if (event.target?.closest?.('input,textarea,select,[contenteditable="true"], [data-bss-mode=drawer][data-bss-redesign=true] .bss__panel')) return;
     if (event.cancelable) event.preventDefault();
   }, true);
   // The legacy PDP handler owns the close operation. Run our guard after its
@@ -378,6 +379,118 @@
     });
     content.append(figure,form);section.append(content);return section;
   }
+  // Standard Shopify review metafields are optional. Never infer reviews from fit ratings.
+  function drawerReviews(root){
+    const count=Number(root.dataset.bssReviewCount);
+    if(!Number.isSafeInteger(count)||count<=0)return null;
+    const rating=Number(root.dataset.bssReviewRating),max=Number(root.dataset.bssReviewMax);
+    const section=create('div','bss-drawer-reviews');
+    if(Number.isFinite(rating)&&Number.isFinite(max)&&max>0&&rating>0&&rating<=max){
+      const summary=create('div','bss-drawer-review-rating');
+      const normalized=rating/max*5;
+      const stars=create('span','bss-drawer-stars','★★★★★');
+      const filled=create('span','bss-drawer-stars-filled','★★★★★');
+      filled.style.width=`${normalized/5*100}%`;stars.append(filled);stars.setAttribute('aria-hidden','true');
+      summary.append(stars,create('span','bss-drawer-review-number',`${Number(normalized.toFixed(1)).toFixed(1)}/5`));
+      section.append(summary);
+    }
+    section.append(create('span','bss-drawer-review-count',`${new Intl.NumberFormat().format(count)} ${count===1?'review':'reviews'}`));
+    return section;
+  }
+  function drawerBreadcrumbs(root,productTitle){
+    const nav=create('nav','bss-drawer-breadcrumbs');nav.setAttribute('aria-label','Product breadcrumb');
+    const list=create('ol');
+    const crumb=(label,url,current=false)=>{
+      if(!display(label))return;
+      const li=create('li');
+      if(url&&/^\/(?!\/)/.test(url)&&!current){const link=create('a','',label);link.href=url;li.append(link);}
+      else {const text=create('span','',label);if(current)text.setAttribute('aria-current','page');li.append(text);}
+      list.append(li);
+    };
+    crumb('Home',root.dataset.bssHomeUrl||'/');
+    crumb('Shop',root.dataset.bssCatalogUrl||'/collections/all');
+    if(root.dataset.bssCollectionTitle)crumb(root.dataset.bssCollectionTitle,root.dataset.bssCollectionUrl);
+    else if(root.dataset.bssProductType)crumb(root.dataset.bssProductType);
+    crumb(productTitle,null,true);nav.append(list);return nav;
+  }
+  // Drawer only: retain actual chart and calculator controls, but give product
+  // context its own stationary column and the measurements a scrolling column.
+  function drawerLayout(layer,root,chart,content,table){
+    const panel=layer.querySelector('.bss__panel');
+    const heading=panel?.querySelector('.bss__heading');
+    if(!panel||!heading)return;
+    if(layer.dataset.bssMode!=='drawer'||layer.dataset.bssRedesign!=='true'){
+      panel.querySelector('.bss-drawer-context')?.remove();
+      panel.querySelector('.bss-drawer-scales')?.remove();
+      if(heading.dataset.bssProductTitle){heading.textContent=heading.dataset.bssProductTitle;delete heading.dataset.bssProductTitle;content.removeAttribute('tabindex');content.removeAttribute('role');content.removeAttribute('aria-label');}
+      return;
+    }
+    // Drawer only: place the live recommendation after the submit button in DOM order too.
+    const result=content.querySelector('.bss-v12-result');
+    const actions=content.querySelector('.bss-v12-actions');
+    if(result && actions)actions.after(result);
+    const productTitle=root.dataset.bssProductTitle||heading.dataset.bssProductTitle||heading.textContent;
+    heading.dataset.bssProductTitle=productTitle;heading.textContent='Size guide';
+    content.tabIndex=0;content.setAttribute('role','region');content.setAttribute('aria-label','Size guide content');
+    let rail=panel.querySelector('.bss-drawer-context');
+    if(!rail){rail=create('aside','bss-drawer-context');rail.setAttribute('aria-label','Product and fit details');panel.querySelector('.bss__head').after(rail);}
+    rail.replaceChildren();
+    const imageURL=root.dataset.bssProductImage||'';
+    if(/^(https?:\/\/|\/\/|\/)/.test(imageURL)){
+      const img=create('img','bss-drawer-product-image');img.src=imageURL;img.alt=productTitle;rail.append(img);
+    }
+    const details=create('div','bss-drawer-product-details');
+    details.append(create('p','bss-drawer-product-title',productTitle));
+    const reviews=drawerReviews(root);if(reviews)details.append(reviews);
+    rail.append(details);
+    let scales=panel.querySelector('.bss-drawer-scales');
+    if(!scales){scales=create('section','bss-drawer-scales');scales.setAttribute('aria-label','Fit and compression details');}
+    panel.querySelector('.bss__head').after(scales);
+    scales.replaceChildren();
+    for(const el of [content.querySelector('.bss__fit-scale'),content.querySelector('.bss-v12-support')]){
+      if(!el)continue;
+      const title=el.querySelector('.bss-v12-fit-title,.bss-v12-subtitle');
+      if(title)title.textContent=el.classList.contains('bss__fit-scale')?'FIT':barKind(chart).toUpperCase();
+      if(el.classList.contains('bss-v12-support')){
+        const captions=el.querySelectorAll('.bss__fit-labels span');
+        ['Low','Mid','High'].forEach((label,i)=>{if(captions[i])captions[i].textContent=label;});
+      }
+      scales.append(el);
+    }
+    const unitRow=content.querySelector('.bss__units-row');
+    const intro=create('div','bss-drawer-intro');
+    intro.append(create('p','','Check your measurements against the size chart.'));
+    if(unitRow){unitRow.before(intro);intro.append(unitRow);}else table.before(intro);
+    const guidance=create('section','bss-drawer-instructions');
+    guidance.append(create('h3','','How to measure'));
+    const defaults = { intro:'Stand naturally and use a soft measuring tape. Keep the tape level and comfortably snug.', body:{bust:'Measure around the fullest part of your bust.',underbust:'Measure directly beneath your bust, keeping the tape level.',chest:'Measure around the fullest part of your chest.',waist:'Measure around the narrowest part of your natural waist.',hip:'Measure around the fullest part of your hips.',shoulder:'Measure across your back between the shoulder points.',inseam:'Measure along the inside of your leg from the crotch to the ankle.'},garment:{bust:'Lay the garment flat and measure across the chest. Check whether the chart uses width or circumference.',chest:'Lay the garment flat and measure across the chest. Check whether the chart uses width or circumference.',waist:'Lay the garment flat and measure across the waistband. Check whether the chart uses width or circumference.',hip:'Lay the garment flat and measure across the widest hip area. Check whether the chart uses width or circumference.',shoulder:'Measure across the garment between the shoulder seams.',length:'Measure the garment from its upper edge to the hem, following the product illustration.',inseam:'Measure along the inside leg seam from crotch to hem.',outseam:'Measure along the outside leg from waistband to hem.'},unverified:{}};
+    const read = raw => {try {const value=JSON.parse(raw||'null');return value&&typeof value==='object'&&!Array.isArray(value)?value:{}}catch{return {}}};
+    const store=read(root.dataset.bssStoreGuidance),override=read(root.dataset.bssChartGuidance);
+    const basis=['body','garment'].includes(chart.recommendationBasis)?chart.recommendationBasis:'unverified';
+    const introText=override.intro??store.intro??(basis==='body'?defaults.intro:basis==='garment'?'Lay the garment flat and follow the measurement guide.':'');
+    if(typeof introText==='string'&&introText.trim())guidance.append(create('p','',introText));
+    const measurementURL=chart.measurementImageUrl||root.dataset.bssImage||settings()?.dataset.bssImage||'';
+    if(/^(https?:\/\/|\/\/|\/)/.test(measurementURL)){
+      const img=create('img','bss-drawer-measurement-image');img.src=measurementURL;img.alt='Illustration showing where to take measurements';img.loading='lazy';guidance.append(img);
+    }
+    const keyFor = name => ({overbust:'bust',bust:'bust',underbust:'underbust',chest:'chest',waist:'waist',fixedwaist:'waist',hip:'hip',hips:'hip',shoulder:'shoulder',shoulderwidth:'shoulder',length:'length',garmentlength:'length',inseam:'inseam',innerlength:'inseam',outseam:'outseam',outerlength:'outseam'})[display(name).toLowerCase().replace(/\b(in|cm|inches)\b/g,'').replace(/[^a-z]/g,'')];
+    const list=create('ol','bss-drawer-measurement-list');const seen=new Set();
+    for(const label of (chart.columns||[]).slice(1)){
+      const key=keyFor(label);if(!key||seen.has(key))continue;seen.add(key);
+      const text=override[basis]?.[key]??store[basis]?.[key]??defaults[basis]?.[key];
+      if(typeof text!=='string'||!text.trim())continue;
+      const item=create('li');item.append(create('h4','',display(label)),create('p','',text));list.append(item);
+    }
+    if(list.childElementCount)guidance.append(list);
+    if(guidance.childElementCount>1)table.after(guidance);
+    const links=[['Contact us',root.dataset.bssSupportUrl],['Returns policy',root.dataset.bssReturnsUrl]].filter(([,url])=>url&&/^(https?:\/\/|\/)/.test(url));
+    if(links.length){
+      const help=create('section','bss-drawer-help');help.append(create('h3','','Need more support?'));
+      for(const [label,url] of links){const link=create('a','',label+' →');link.href=url;help.append(link);}
+      content.append(help);
+    }
+    content.append(drawerBreadcrumbs(root,productTitle));
+  }
   function applyView(layer,mode,focus=true){
     const content=layer.querySelector('[data-bss-content]');if(!content)return;
     const view=mode==='chart'?'chart':'calculator';
@@ -389,7 +502,7 @@
     const legacyFit=content.querySelector('.bss__fit-scale');
     const legacySupport=content.querySelector('.bss-v12-support');
     const navigation=content.querySelector('.bss-v12-chart-navigation');
-    for(const el of [calculator,table,originalUnits,legacyFit,legacySupport]){
+    for(const el of [calculator,table,originalUnits,legacyFit,legacySupport,content.querySelector('.bss-drawer-instructions'),content.querySelector('.bss-drawer-intro')]){
       if(!el)continue;
       const isChartPart=el!==calculator;
       el.hidden=isChartPart?view!=='chart':view!=='calculator';
@@ -397,6 +510,7 @@
     if(navigation){for(const b of navigation.querySelectorAll('[data-bss-view-tab]')){const selected=b.dataset.bssViewTab===view;b.classList.toggle('is-active',selected);b.setAttribute('aria-selected',String(selected));}}
     if(focus){
       const panel=layer.querySelector('.bss__panel');if(panel)panel.scrollTop=0;
+      if(layer.dataset.bssMode==='drawer'&&layer.dataset.bssRedesign==='true')content.scrollTop=0;
       if(view==='chart')navigation?.querySelector('[data-bss-view-tab=chart]')?.focus();
       else (calculator?.querySelector('input')||calculator?.querySelector('.bss-v12-unit-choice button')||calculator?.querySelector('button'))?.focus();
     }
@@ -440,6 +554,7 @@
       table.before(calculator);
     }
     // Size chart ALWAYS opens first; approved customers can opt into the calculator.
+    drawerLayout(layer,root,chart,content,table);
     applyView(layer,layer.dataset.bssV12View||'chart',false);
     emit('guide_opened',root,chart);
     return true;

@@ -171,9 +171,22 @@ export function validateChart(value: any): Omit<Chart, "id" | "handle"> {
 }
 
 export async function saveChart(admin: Admin, chart: Omit<Chart,"id"|"handle">, id?: string) {
+  let data = chart.data;
+  if (id) {
+    const current = await gql(admin, `query SizeStudioExistingData($id: ID!) { metaobject(id: $id) { type field(key: "chart_data") { value } } }`, { id });
+    const object = current.metaobject;
+    if (object?.type !== CHART_TYPE || !object.field?.value) throw new Error('Existing chart could not be read safely. No changes saved.');
+    const existing = JSON.parse(object.field.value);
+    if (!existing || typeof existing !== 'object' || Array.isArray(existing)) throw new Error('Existing chart data is invalid. No changes saved.');
+    // Preserve unknown fields, but allow explicit clearing of existing editable options.
+    const merged = { ...existing };
+    for (const key of ['unit','columns','rows','fitScale','supportLevel','supportType','recommendationBasis','measurementImageUrl']) delete merged[key];
+    data = { ...merged, ...chart.data };
+    if (JSON.stringify(data).length > 26000) throw new Error('Chart is too large after preserving existing fields.');
+  }
   const fields = [
     { key: FIELD_KEYS[0], value: chart.name },
-    { key: FIELD_KEYS[1], value: JSON.stringify(chart.data) },
+    { key: FIELD_KEYS[1], value: JSON.stringify(data) },
     { key: FIELD_KEYS[2], value: chart.productType },
     { key: FIELD_KEYS[3], value: chart.tag },
   ];
@@ -218,4 +231,39 @@ export async function assignProduct(admin: Admin, handle: string, chartHandle: s
     }`, { metafields: [{ ownerId: product.id, namespace: "size_studio", key: "chart_handle", type: "single_line_text_field", value: chartHandle }] });
   checkMutation(result.metafieldsSet);
   return product.title as string;
+}
+
+/** Store-wide PDP presentation override; no chart data or assignments change. */
+const SETTINGS_TYPE = 'size_studio_settings';
+const SETTINGS_HANDLE = { type: SETTINGS_TYPE, handle: 'storefront' };
+export type DisplayMode = 'theme' | 'modal' | 'drawer';
+export async function getDisplayMode(admin: Admin): Promise<DisplayMode> {
+  const definition = await gql(admin, `query SizeStudioSettingsDefinition($type: String!) {
+    metaobjectDefinitionByType(type: $type) { id }
+  }`, { type: SETTINGS_TYPE });
+  if (!definition.metaobjectDefinitionByType) return 'theme';
+  const data = await gql(admin, `query SizeStudioDisplayMode($handle: MetaobjectHandleInput!) {
+    metaobjectByHandle(handle: $handle) { field(key: "display_mode") { value } }
+  }`, { handle: SETTINGS_HANDLE });
+  const value = data.metaobjectByHandle?.field?.value;
+  return value === 'modal' || value === 'drawer' ? value : 'theme';
+}
+export async function saveDisplayMode(admin: Admin, mode: string): Promise<DisplayMode> {
+  if (mode !== 'theme' && mode !== 'modal' && mode !== 'drawer') throw new Error('Invalid display mode.');
+  const definition = await gql(admin, `query SizeStudioSettingsDefinition($type: String!) {
+    metaobjectDefinitionByType(type: $type) { id }
+  }`, { type: SETTINGS_TYPE });
+  if (!definition.metaobjectDefinitionByType) {
+    const result = await gql(admin, `mutation SizeStudioInstallSettings($definition: MetaobjectDefinitionCreateInput!) {
+      metaobjectDefinitionCreate(definition: $definition) { metaobjectDefinition { id } userErrors { message } }
+    }`, { definition: { name: 'Size Studio Settings', type: SETTINGS_TYPE,
+      access: { storefront: 'PUBLIC_READ' }, description: 'Store-wide size guide display preference.',
+      fieldDefinitions: [{ key: 'display_mode', name: 'Display mode', type: 'single_line_text_field', required: true }] } });
+    checkMutation(result.metaobjectDefinitionCreate);
+  }
+  const result = await gql(admin, `mutation SizeStudioSaveDisplayMode($handle: MetaobjectHandleInput!, $metaobject: MetaobjectUpsertInput!) {
+    metaobjectUpsert(handle: $handle, metaobject: $metaobject) { metaobject { id } userErrors { message } }
+  }`, { handle: SETTINGS_HANDLE, metaobject: { fields: [{ key: 'display_mode', value: mode }] } });
+  checkMutation(result.metaobjectUpsert);
+  return mode;
 }
