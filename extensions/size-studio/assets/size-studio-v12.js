@@ -457,7 +457,7 @@
     if(unitRow){unitRow.before(intro);intro.append(unitRow);}else table.before(intro);
     const guidance=create('section','bss-drawer-instructions');
     guidance.append(create('h3','','How to measure'));
-    const defaults = { intro:'Stand naturally and use a soft measuring tape. Keep the tape level and comfortably snug.', body:{bust:'Measure around the fullest part of your bust.',underbust:'Measure directly beneath your bust, keeping the tape level.',chest:'Measure around the fullest part of your chest.',waist:'Measure around the narrowest part of your natural waist.',hip:'Measure around the fullest part of your hips.',shoulder:'Measure across your back between the shoulder points.',inseam:'Measure along the inside of your leg from the crotch to the ankle.'},garment:{bust:'Lay the garment flat and measure across the chest. Check whether the chart uses width or circumference.',chest:'Lay the garment flat and measure across the chest. Check whether the chart uses width or circumference.',waist:'Lay the garment flat and measure across the waistband. Check whether the chart uses width or circumference.',hip:'Lay the garment flat and measure across the widest hip area. Check whether the chart uses width or circumference.',shoulder:'Measure across the garment between the shoulder seams.',length:'Measure the garment from its upper edge to the hem, following the product illustration.',inseam:'Measure along the inside leg seam from crotch to hem.',outseam:'Measure along the outside leg from waistband to hem.'},unverified:{}};
+    const defaults = { intro:'Stand naturally and use a soft measuring tape. Keep the tape level and comfortably snug.', body:{bust:'Measure around the fullest part of your bust.',underbust:'Measure directly beneath your bust, keeping the tape level.',chest:'Measure around the fullest part of your chest.',waist:'Measure around the narrowest part of your natural waist.',hip:'Measure around the fullest part of your hips.',shoulder:'Measure across your back between the shoulder points.',length:'Follow the product’s length guide. For tops, measure from the high point of your shoulder to the intended hem.',outseam:'Measure from your waist down the outside of your leg to the intended hem.',inseam:'Measure along the inside of your leg from the crotch to the ankle.'},garment:{bust:'Lay the garment flat and measure across the chest. Check whether the chart uses width or circumference.',underbust:'Lay the garment flat and measure across the band directly below the bust. Check whether the chart uses width or circumference.',chest:'Lay the garment flat and measure across the chest. Check whether the chart uses width or circumference.',waist:'Lay the garment flat and measure across the waistband. Check whether the chart uses width or circumference.',hip:'Lay the garment flat and measure across the widest hip area. Check whether the chart uses width or circumference.',shoulder:'Measure across the garment between the shoulder seams.',length:'Measure the garment from its upper edge to the hem, following the product illustration.',inseam:'Measure along the inside leg seam from crotch to hem.',outseam:'Measure along the outside leg from waistband to hem.'},unverified:{}};
     const read = raw => {try {const value=JSON.parse(raw||'null');return value&&typeof value==='object'&&!Array.isArray(value)?value:{}}catch{return {}}};
     const store=read(root.dataset.bssStoreGuidance),override=read(root.dataset.bssChartGuidance);
     const basis=['body','garment'].includes(chart.recommendationBasis)?chart.recommendationBasis:'unverified';
@@ -467,13 +467,22 @@
     if(/^(https?:\/\/|\/\/|\/)/.test(measurementURL)){
       const img=create('img','bss-drawer-measurement-image');img.src=measurementURL;img.alt='Illustration showing where to take measurements';img.loading='lazy';guidance.append(img);
     }
-    const keyFor = name => ({overbust:'bust',bust:'bust',underbust:'underbust',chest:'chest',waist:'waist',fixedwaist:'waist',hip:'hip',hips:'hip',shoulder:'shoulder',shoulderwidth:'shoulder',length:'length',garmentlength:'length',inseam:'inseam',innerlength:'inseam',outseam:'outseam',outerlength:'outseam'})[display(name).toLowerCase().replace(/\b(in|cm|inches)\b/g,'').replace(/[^a-z]/g,'')];
-    const list=create('ol','bss-drawer-measurement-list');const seen=new Set();
-    for(const label of (chart.columns||[]).slice(1)){
-      const key=keyFor(label);if(!key||seen.has(key))continue;seen.add(key);
-      const text=override[basis]?.[key]??store[basis]?.[key]??defaults[basis]?.[key];
+    // Instruction selection follows the full chart, not calculator eligibility or fields().
+    const aliases={overbust:'bust',bust:'bust',bustcircumference:'bust',overbustcircumference:'bust',fullbust:'bust',underbust:'underbust',underbustcircumference:'underbust',chest:'chest',chestcircumference:'chest',waist:'waist',fixedwaist:'waist',waistcircumference:'waist',naturalwaist:'waist',hip:'hip',hips:'hip',hipcircumference:'hip',hipscircumference:'hip',shoulder:'shoulder',shoulderwidth:'shoulder',shouldertoshoulder:'shoulder',length:'length',garmentlength:'length',bodylength:'length',totallength:'length',toplength:'length',inseam:'inseam',innerlength:'inseam',insideleg:'inseam',insideleglength:'inseam',outseam:'outseam',outerlength:'outseam',outsideleg:'outseam',outsideleglength:'outseam'};
+    const keyFor=name=>{
+      const normalized=display(name).toLowerCase().replace(/\b(in|cm|inches|inch|centimeters|centimetres)\b/g,'').replace(/[^a-z]/g,'');
+      return Object.prototype.hasOwnProperty.call(aliases,normalized)?aliases[normalized]:null;
+    };
+    const list=create('ol','bss-drawer-measurement-list');
+    // Keep each distinct chart column, even when two labels share an instruction key.
+    for(const label of (Array.isArray(chart.columns)?chart.columns:[]).slice(1)){
+      const title=display(label);if(!title)continue;
+      const key=keyFor(title);
+      const fallback=basis==='unverified'?undefined:'Use the product’s measurement guide to identify the correct measurement points. If the method is unclear, contact the store for guidance.';
+      // An explicitly saved blank remains hidden. Never invent a measurement method for an unknown column.
+      const text=(key?(override[basis]?.[key]??store[basis]?.[key]??defaults[basis]?.[key]):undefined)??fallback;
       if(typeof text!=='string'||!text.trim())continue;
-      const item=create('li');item.append(create('h4','',display(label)),create('p','',text));list.append(item);
+      const item=create('li');item.append(create('h4','',title),create('p','',text));list.append(item);
     }
     if(list.childElementCount)guidance.append(list);
     if(guidance.childElementCount>1)table.after(guidance);
