@@ -15,7 +15,23 @@
   if (typeof chart === 'string') { try { chart = JSON.parse(chart); } catch (_error) { return; } }
   if (!chart || !Array.isArray(chart.columns) || chart.columns.length < 2 || !Array.isArray(chart.rows) || !chart.rows.length) return;
   let unit = 'in';
-  let isOpen = false, previousFocus = null, opener = null, savedOverflow = '';
+  let isOpen = false, previousFocus = null, opener = null, managedScroll = false, savedOverflow = [];
+  const scrollEvent = (name) => !document.dispatchEvent(new CustomEvent(name, {detail:{layer},cancelable:true}));
+  function lockPage() {
+    managedScroll=scrollEvent('bss:scroll-open');
+    if(managedScroll)return;
+    layer.dataset.bssScrollFallback='true';
+    const style=document.body.style;
+    savedOverflow=['overflow-x','overflow-y'].map(name=>({name,value:style.getPropertyValue(name),priority:style.getPropertyPriority(name)}));
+    style.setProperty('overflow','hidden','important');
+  }
+  function unlockPage() {
+    if(managedScroll){scrollEvent('bss:scroll-close');managedScroll=false;return;}
+    const style=document.body.style;
+    for(const {name,value,priority} of savedOverflow){if(value)style.setProperty(name,value,priority);else style.removeProperty(name);}
+    savedOverflow=[];
+    delete layer.dataset.bssScrollFallback;
+  }
   const hideKiwi = root.dataset.bssHideKiwi === 'true';
   const make = (tag, cls, value) => {
     const el = document.createElement(tag);
@@ -166,7 +182,7 @@
     }
     document.body.appendChild(layer);layer.hidden=false;
     opener?.setAttribute('aria-expanded','true');
-    savedOverflow=document.body.style.overflow;document.body.style.overflow='hidden';
+    lockPage();
     document.addEventListener('keydown',onKeydown,true);
     // Focus the dialog surface first, so mouse/touch openings keep the unobtrusive close icon clean.
     // Tab proceeds to the close button; Shift+Tab wraps to the final control.
@@ -176,10 +192,10 @@
     if (!isOpen) return;
     isOpen=false;layer.hidden=true;
     opener?.setAttribute('aria-expanded','false');
-    document.body.style.overflow=savedOverflow;
     document.removeEventListener('keydown',onKeydown,true);
     root.appendChild(layer);
-    if (previousFocus?.isConnected) previousFocus.focus();
+    unlockPage();
+    if (previousFocus?.isConnected) previousFocus.focus({preventScroll:true});
     // Picker DOM may have re-rendered while the panel was open.
     syncAnchors();
   }

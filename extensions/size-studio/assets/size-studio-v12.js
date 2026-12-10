@@ -125,26 +125,18 @@
     try{global.Shopify?.analytics?.publish?.('birdeye_size_studio:'+event,payload)}catch(_err){/* privacy/analytics failure never breaks sizing */}
   }
   // V12.1.2: lock the entire storefront document, not just body overflow.
-  // Capture values before the legacy PDP controller mutates them, then restore
-  // exactly those inline values on close (including theme Quick View locks).
+  // One scroll-lock owner for enhanced PDP and Quick View guides. The base
+  // embed delegates synchronously before changing overflow; it owns a fallback
+  // only when the global enhancement is absent.
   let scrollLock = null;
-  let pendingPreOpen = null;
   let dismissGuardUntil = 0;
   const lockProps = {
-    html: ['overflow', 'overscroll-behavior'],
-    body: ['position', 'top', 'left', 'right', 'width', 'overflow', 'overscroll-behavior']
+    html: ['overflow-x','overflow-y','overscroll-behavior-x','overscroll-behavior-y'],
+    body: ['position', 'top', 'left', 'right', 'width', 'overflow-x','overflow-y','overscroll-behavior-x','overscroll-behavior-y']
   };
   const snapshotStyle = (el, names) => names.map(name => ({
     name, value: el.style.getPropertyValue(name), priority: el.style.getPropertyPriority(name)
   }));
-  function capturePreOpen() {
-    if (scrollLock || pendingPreOpen) return;
-    pendingPreOpen = {
-      y: global.scrollY || doc.documentElement.scrollTop || 0,
-      html: snapshotStyle(doc.documentElement, lockProps.html),
-      body: snapshotStyle(doc.body, lockProps.body)
-    };
-  }
   function restoreStyles(el, props) {
     for (const prop of props) {
       if (prop.value) el.style.setProperty(prop.name, prop.value, prop.priority);
@@ -153,12 +145,11 @@
   }
   function lockBackground() {
     if (scrollLock) return;
-    const initial = pendingPreOpen || {
+    const initial = {
       y: global.scrollY || doc.documentElement.scrollTop || 0,
       html: snapshotStyle(doc.documentElement, lockProps.html),
       body: snapshotStyle(doc.body, lockProps.body)
     };
-    pendingPreOpen = null;
     scrollLock = initial;
     doc.documentElement.style.setProperty('overflow', 'hidden', 'important');
     doc.documentElement.style.setProperty('overscroll-behavior', 'none', 'important');
@@ -173,7 +164,7 @@
     doc.documentElement.classList.add('bss-v12-scroll-locked');
   }
   function unlockBackground() {
-    if (!scrollLock) { pendingPreOpen = null; return; }
+    if (!scrollLock) return;
     const initial = scrollLock;
     scrollLock = null;
     doc.documentElement.classList.remove('bss-v12-scroll-locked');
@@ -198,7 +189,7 @@
       rect.top < global.innerHeight && rect.left < global.innerWidth;
   }
   function anyVisibleSizeGuide() {
-    return Array.from(doc.querySelectorAll('[data-bss-layer].bss-v12-enhanced'))
+    return Array.from(doc.querySelectorAll('[data-bss-layer].bss-v12-enhanced, [data-bss-layer][data-bss-scroll-managed]'))
       .some(isVisibleSizeGuide);
   }
   function reconcileAfterClose() {
@@ -210,9 +201,26 @@
     global.setTimeout(syncBackgroundScroll, 400);
   }
   function syncBackgroundScroll() {
-    if (anyVisibleSizeGuide()) lockBackground();
+    if (Array.from(doc.querySelectorAll('[data-bss-layer].bss-v12-enhanced, [data-bss-layer][data-bss-scroll-managed]')).some(layer=>!layer.hasAttribute('data-bss-scroll-fallback') && isVisibleSizeGuide(layer))) lockBackground();
     else unlockBackground();
   }
+  // These events are synchronous: the legacy embed never writes body overflow
+  // when we accept responsibility, and close restores before focus moves.
+  doc.addEventListener('bss:scroll-open', event => {
+    const layer=event.detail?.layer;
+    if(!layer?.matches?.('[data-bss-layer]') || !layer.isConnected)return;
+    event.preventDefault();
+    layer.dataset.bssScrollManaged='true';
+    lockBackground();
+  });
+  doc.addEventListener('bss:scroll-close', event => {
+    const layer=event.detail?.layer;
+    if(!layer?.hasAttribute?.('data-bss-scroll-managed'))return;
+    event.preventDefault();
+    delete layer.dataset.bssScrollManaged;
+    syncBackgroundScroll();
+    reconcileAfterClose();
+  });
   // Avoid theme-level, nested scrollbar, wheel and mobile touch leakage.
   // The Size Studio modal intentionally fits within one viewport; no internal
   // scrolling is needed for ordinary supported product charts.
@@ -486,7 +494,7 @@
     }
     if(list.childElementCount)guidance.append(list);
     if(guidance.childElementCount>1)table.after(guidance);
-    const links=[['Contact us',root.dataset.bssSupportUrl],['Returns policy',root.dataset.bssReturnsUrl]].filter(([,url])=>url&&/^(https?:\/\/|\/)/.test(url));
+    const links=[['Talk to a product specialist',root.dataset.bssSupportUrl],['Returns policy',root.dataset.bssReturnsUrl]].filter(([,url])=>url&&/^(https?:\/\/|\/)/.test(url));
     if(links.length){
       const help=create('section','bss-drawer-help');help.append(create('h3','','Need more support?'));
       for(const [label,url] of links){const link=create('a','',label+' →');link.href=url;help.append(link);}
@@ -760,7 +768,6 @@
   }
   function rowErrorClear(button){button.parentElement?.querySelector('.bss-v12-quick-error')?.remove()}
   function popup(data,opener){
-    capturePreOpen();
     const root=create('div','bss bss-v12-quick-root');
     root.dataset.bssHandle=data.chartHandle||'';root.dataset.bssProductId=data.productId||'';
     root.dataset.bssProductHandle=data.handle||'';root.dataset.bssQuickView='true';
@@ -815,9 +822,9 @@
     const scroller=create('div','bss__table-scroll');scroller.append(chartContent);paintTable();content.append(scroller);
     panel.append(head,content);layer.append(scrim,panel);root.append(layer);doc.body.append(root);
     enhanceLayer(layer,root,data.chart);
-    const prev=doc.activeElement;const overflow=doc.body.style.overflow;
-    doc.body.style.overflow='hidden';syncBackgroundScroll();panel.focus();
-    function dismiss(){doc.removeEventListener('keydown',keys,true);root.remove();doc.body.style.overflow=overflow;syncBackgroundScroll();reconcileAfterClose();(prev?.isConnected?prev:opener)?.focus()}
+    const prev=doc.activeElement;
+    lockBackground();panel.focus({preventScroll:true});
+    function dismiss(){doc.removeEventListener('keydown',keys,true);root.remove();syncBackgroundScroll();reconcileAfterClose();(prev?.isConnected?prev:opener)?.focus({preventScroll:true})}
     function keys(e){
       if(e.key==='Escape'){e.preventDefault();dismiss();return;}
       if(e.key!=='Tab')return;
@@ -849,7 +856,6 @@
       e.preventDefault();e.stopImmediatePropagation();return;
     }
     const drawer=el.closest(QUICKVIEWS);
-    if (!drawer) { capturePreOpen(); setTimeout(syncBackgroundScroll, 0); }
     if(!drawer && !el.matches('[data-bss-v12-quick-trigger]'))return;
     // Never hijack the normal product-page Size Studio link.
     if(!drawer)return;

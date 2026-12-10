@@ -20,6 +20,12 @@ Product-specific chart: product.metafields.size_studio.chart_handle
       {% assign bss_guidance_handle = 'chart-' | append: size_studio_handle %}
       {% assign bss_chart_guidance = shop.metaobjects.size_studio_measurement_guidance[bss_guidance_handle].instructions.value %}
       {% capture bss_variant_images %}{ {% for variant in bss_product.variants %}{{ variant.id | append: '' | json }}: {% if variant.featured_image != blank %}{{ variant.featured_image | image_url: width: 640 | json }}{% else %}null{% endif %}{% unless forloop.last %},{% endunless %}{% endfor %} }{% endcapture %}
+      {% assign bss_support_url = block.settings.support_url %}
+      {% if bss_support_url == blank %}
+        {% assign bss_contact_page = pages['contact'] %}
+        {% if bss_contact_page == blank %}{% assign bss_contact_page = pages['contact-us'] %}{% endif %}
+        {% if bss_contact_page != blank %}{% assign bss_support_url = bss_contact_page.url %}{% endif %}
+      {% endif %}
       <div class="bss" data-bss-v9-root
         data-bss-store-guidance="{{ bss_store_guidance | json | escape }}"
         data-bss-chart-guidance="{{ bss_chart_guidance | json | escape }}"
@@ -44,7 +50,7 @@ Product-specific chart: product.metafields.size_studio.chart_handle
         {% assign bss_product_image = bss_product.selected_or_first_available_variant.featured_image | default: bss_product.featured_image %}
         {% if bss_product_image != blank %}data-bss-product-image="{{ bss_product_image | image_url: width: 640 | escape }}"{% endif %}
         {% if shop.refund_policy.url != blank %}data-bss-returns-url="{{ shop.refund_policy.url | escape }}"{% endif %}
-        {% if block.settings.support_url != blank %}data-bss-support-url="{{ block.settings.support_url | escape }}"{% endif %}
+        {% if bss_support_url != blank %}data-bss-support-url="{{ bss_support_url | escape }}"{% endif %}
         data-bss-mode="{{ bss_mode }}"
         data-bss-name="{{ size_studio_chart.name.value | escape }}"
         data-bss-handle="{{ size_studio_chart.handle | escape }}"
@@ -81,7 +87,7 @@ Product-specific chart: product.metafields.size_studio.chart_handle
     {"type":"text","id":"link_text","label":"Link text","default":"Find Your Perfect Fit"},
     {"type":"checkbox","id":"hide_kiwi_link","label":"Hide Kiwi link on this theme for assigned products","default":true},
     {"type":"select","id":"display_mode","label":"Open size guide as (when dashboard uses theme setting)","options":[{"value":"modal","label":"Centred modal"},{"value":"drawer","label":"Side drawer"}],"default":"modal"},
-    {"type":"url","id":"support_url","label":"Optional customer support link (side drawer only)"},
+    {"type":"url","id":"support_url","label":"Product specialist / Contact us link (side drawer only)"},
     {"type":"header","content":"Appearance"},
     {"type":"color","id":"link_color","label":"Link colour","default":"#016066"},
     {"type":"color","id":"text_color","label":"Heading and text","default":"#033C4F"},
