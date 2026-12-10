@@ -384,17 +384,15 @@
     const count=Number(root.dataset.bssReviewCount);
     if(!Number.isSafeInteger(count)||count<=0)return null;
     const rating=Number(root.dataset.bssReviewRating),max=Number(root.dataset.bssReviewMax);
+    if(!Number.isFinite(rating)||!Number.isFinite(max)||max<=0||rating<=0||rating>max)return null;
     const section=create('div','bss-drawer-reviews');
-    if(Number.isFinite(rating)&&Number.isFinite(max)&&max>0&&rating>0&&rating<=max){
-      const summary=create('div','bss-drawer-review-rating');
-      const normalized=rating/max*5;
-      const stars=create('span','bss-drawer-stars','★★★★★');
-      const filled=create('span','bss-drawer-stars-filled','★★★★★');
-      filled.style.width=`${normalized/5*100}%`;stars.append(filled);stars.setAttribute('aria-hidden','true');
-      summary.append(stars,create('span','bss-drawer-review-number',`${Number(normalized.toFixed(1)).toFixed(1)}/5`));
-      section.append(summary);
-    }
-    section.append(create('span','bss-drawer-review-count',`${new Intl.NumberFormat().format(count)} ${count===1?'review':'reviews'}`));
+    const summary=create('div','bss-drawer-review-rating');
+    const normalized=rating/max*5;
+    const stars=create('span','bss-drawer-stars','★★★★★');
+    const filled=create('span','bss-drawer-stars-filled','★★★★★');
+    filled.style.width=`${normalized/5*100}%`;stars.append(filled);stars.setAttribute('aria-hidden','true');
+    summary.append(stars,create('span','bss-drawer-review-number',`${normalized.toFixed(1)}/5.0`));
+    section.append(summary);
     return section;
   }
   function drawerBreadcrumbs(root,productTitle){
@@ -413,8 +411,7 @@
     else if(root.dataset.bssProductType)crumb(root.dataset.bssProductType);
     crumb(productTitle,null,true);nav.append(list);return nav;
   }
-  // Drawer only: retain actual chart and calculator controls, but give product
-  // context its own stationary column and the measurements a scrolling column.
+  // Opt-in drawer: product context is part of the single-column header.
   function drawerLayout(layer,root,chart,content,table){
     const panel=layer.querySelector('.bss__panel');
     const heading=panel?.querySelector('.bss__heading');
@@ -432,17 +429,14 @@
     const productTitle=root.dataset.bssProductTitle||heading.dataset.bssProductTitle||heading.textContent;
     heading.dataset.bssProductTitle=productTitle;heading.textContent='Size guide';
     content.tabIndex=0;content.setAttribute('role','region');content.setAttribute('aria-label','Size guide content');
-    let rail=panel.querySelector('.bss-drawer-context');
-    if(!rail){rail=create('aside','bss-drawer-context');rail.setAttribute('aria-label','Product and fit details');panel.querySelector('.bss__head').after(rail);}
-    rail.replaceChildren();
-    const imageURL=root.dataset.bssProductImage||'';
-    if(/^(https?:\/\/|\/\/|\/)/.test(imageURL)){
-      const img=create('img','bss-drawer-product-image');img.src=imageURL;img.alt=productTitle;rail.append(img);
-    }
+    let context=panel.querySelector('.bss-drawer-context');
+    if(!context){context=create('div','bss-drawer-context');}
+    heading.before(context);
+    context.replaceChildren();
     const details=create('div','bss-drawer-product-details');
     details.append(create('p','bss-drawer-product-title',productTitle));
     const reviews=drawerReviews(root);if(reviews)details.append(reviews);
-    rail.append(details);
+    context.append(details);
     let scales=panel.querySelector('.bss-drawer-scales');
     if(!scales){scales=create('section','bss-drawer-scales');scales.setAttribute('aria-label','Fit and compression details');}
     panel.querySelector('.bss__head').after(scales);
