@@ -4,23 +4,57 @@ Match the existing Kiwi insertion anchor: .size_select > .perfect_fit
 Product-specific chart: product.metafields.size_studio.chart_handle
 {% endcomment %}
 {% assign bss_product = block.settings.product | default: product %}
+{% assign bss_mode = block.settings.display_mode %}
+{% assign bss_redesign = false %}
+{% assign bss_saved_mode = shop.metaobjects.size_studio_settings.storefront.display_mode.value %}
+{% if bss_saved_mode == 'drawer' or bss_saved_mode == 'modal' %}
+  {% assign bss_mode = bss_saved_mode %}
+  {% if bss_saved_mode == 'drawer' %}{% assign bss_redesign = true %}{% endif %}
+{% endif %}
 {% if request.page_type == 'product' and bss_product != blank %}
   {% assign size_studio_handle = bss_product.metafields.size_studio.chart_handle.value %}
   {% if size_studio_handle != blank %}
     {% assign size_studio_chart = shop.metaobjects.size_studio_chart[size_studio_handle] %}
     {% if size_studio_chart != blank and size_studio_chart.chart_data.value != blank %}
+      {% assign bss_store_guidance = shop.metaobjects.size_studio_measurement_guidance['store-defaults'].instructions.value %}
+      {% assign bss_guidance_handle = 'chart-' | append: size_studio_handle %}
+      {% assign bss_chart_guidance = shop.metaobjects.size_studio_measurement_guidance[bss_guidance_handle].instructions.value %}
+      {% capture bss_variant_images %}{ {% for variant in bss_product.variants %}{{ variant.id | append: '' | json }}: {% if variant.featured_image != blank %}{{ variant.featured_image | image_url: width: 640 | json }}{% else %}null{% endif %}{% unless forloop.last %},{% endunless %}{% endfor %} }{% endcapture %}
       <div class="bss" data-bss-v9-root
+        data-bss-store-guidance="{{ bss_store_guidance | json | escape }}"
+        data-bss-chart-guidance="{{ bss_chart_guidance | json | escape }}"
         data-bss-product-id="{{ bss_product.id }}"
-        data-bss-mode="{{ block.settings.display_mode }}"
+        data-bss-variant-images="{{ bss_variant_images | strip | escape }}"
+        {% if bss_product.featured_image != blank %}data-bss-default-product-image="{{ bss_product.featured_image | image_url: width: 640 | escape }}"{% endif %}
+        data-bss-product-title="{{ bss_product.title | escape }}"
+        data-bss-home-url="{{ routes.root_url | escape }}"
+        data-bss-catalog-url="{{ routes.all_products_collection_url | escape }}"
+        data-bss-product-type="{{ bss_product.type | escape }}"
+        {% if collection != blank %}
+          data-bss-collection-title="{{ collection.title | escape }}"
+          data-bss-collection-url="{{ collection.url | escape }}"
+        {% endif %}
+        {% assign bss_review_rating = bss_product.metafields.reviews.rating.value %}
+        {% assign bss_review_count = bss_product.metafields.reviews.rating_count.value %}
+        {% if bss_review_count != blank %}data-bss-review-count="{{ bss_review_count | escape }}"{% endif %}
+        {% if bss_review_rating != blank %}
+          data-bss-review-rating="{{ bss_review_rating.rating | escape }}"
+          data-bss-review-max="{{ bss_review_rating.scale_max | escape }}"
+        {% endif %}
+        {% assign bss_product_image = bss_product.selected_or_first_available_variant.featured_image | default: bss_product.featured_image %}
+        {% if bss_product_image != blank %}data-bss-product-image="{{ bss_product_image | image_url: width: 640 | escape }}"{% endif %}
+        {% if shop.refund_policy.url != blank %}data-bss-returns-url="{{ shop.refund_policy.url | escape }}"{% endif %}
+        {% if block.settings.support_url != blank %}data-bss-support-url="{{ block.settings.support_url | escape }}"{% endif %}
+        data-bss-mode="{{ bss_mode }}"
         data-bss-name="{{ size_studio_chart.name.value | escape }}"
         data-bss-handle="{{ size_studio_chart.handle | escape }}"
         data-bss-json="{{ size_studio_chart.chart_data.value | json | escape }}"
         data-bss-button-label="{{ block.settings.link_text | escape }}"
         data-bss-hide-kiwi="{{ block.settings.hide_kiwi_link }}"
         style="--bss-accent:{{ block.settings.text_color }};--bss-text:{{ block.settings.text_color }};--bss-panel-bg:{{ block.settings.background_color }};--bss-table-head:{{ block.settings.header_color }};--bss-separator:{{ block.settings.border_color }};--bss-muted:{{ block.settings.muted_color }};--bss-trigger-color:{{ block.settings.link_color }};--bss-space:{{ block.settings.content_spacing }}px;--bss-modal-width:{{ block.settings.modal_width }}px;--bss-overlay-opacity:{{ block.settings.overlay_opacity | divided_by: 100.0 }};--bss-radius:{{ block.settings.radius }}px;">
-        <div class="bss__layer" data-bss-layer data-bss-mode="{{ block.settings.display_mode }}" hidden>
+        <div class="bss__layer" data-bss-layer data-bss-mode="{{ bss_mode }}" {% if bss_redesign %}data-bss-redesign="true"{% endif %} hidden>
           <div class="bss__scrim" data-bss-close aria-hidden="true"></div>
-          <section class="bss__panel" role="dialog" aria-modal="true" aria-labelledby="bss-title-{{ product.id }}" tabindex="-1">
+          <section class="bss__panel" role="dialog" aria-modal="true" aria-labelledby="bss-title-{{ bss_product.id }}" tabindex="-1">
             <div class="bss__head">
               <h2 class="bss__heading" id="bss-title-{{ bss_product.id }}">{{ bss_product.title | escape }}</h2>
               <button class="bss__close" type="button" data-bss-close aria-label="Close size guide"><span class="bss__close-mark" aria-hidden="true">×</span></button>
@@ -46,7 +80,8 @@ Product-specific chart: product.metafields.size_studio.chart_handle
     {"type":"paragraph","content":"Inserts before the existing .perfect_fit placeholder. No theme code edits. Add this app block to the Product information section. Only assigned products show a link."},
     {"type":"text","id":"link_text","label":"Link text","default":"Find Your Perfect Fit"},
     {"type":"checkbox","id":"hide_kiwi_link","label":"Hide Kiwi link on this theme for assigned products","default":true},
-    {"type":"select","id":"display_mode","label":"Open size guide as","options":[{"value":"modal","label":"Centred modal"},{"value":"drawer","label":"Side drawer"}],"default":"modal"},
+    {"type":"select","id":"display_mode","label":"Open size guide as (when dashboard uses theme setting)","options":[{"value":"modal","label":"Centred modal"},{"value":"drawer","label":"Side drawer"}],"default":"modal"},
+    {"type":"url","id":"support_url","label":"Optional customer support link (side drawer only)"},
     {"type":"header","content":"Appearance"},
     {"type":"color","id":"link_color","label":"Link colour","default":"#016066"},
     {"type":"color","id":"text_color","label":"Heading and text","default":"#033C4F"},

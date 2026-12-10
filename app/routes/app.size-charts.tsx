@@ -7,7 +7,7 @@ import { AdminSkeleton } from '../components/size-studio/AdminSkeleton';
 import { getDraftIssue } from '../components/size-studio/draftValidation';
 import { adminStyles } from '../styles/sizeStudioAdmin';
 import { authenticate } from '../shopify.server';
-import { getCharts, hasDefinition, installDefinition, saveChart, validateChart, deleteChart } from '../models/sizeStudio.server';
+import { getCharts, hasDefinition, installDefinition, saveChart, validateChart, deleteChart, getDisplayMode, saveDisplayMode } from '../models/sizeStudio.server';
 import { scanChartUsage } from '../models/sizeStudioUsage.server';
 import type { Chart, ChartData } from '../models/sizeStudio.server';
 import { assignProductsById } from '../models/sizeStudioAssignments.server';
@@ -23,13 +23,15 @@ import { updateSupportBatch } from '../models/sizeStudioSupportCsv.server';
 // BSS_ADMIN_V12_1_4_GUIDANCE: chart image and eligibility bulk updates.
 import { updateGuidanceBatch } from '../models/sizeStudioGuidanceCsv.server';
 import { GuidanceCsvUpdater } from '../components/size-studio/GuidanceCsvUpdater';
+import { DisplayModeSettings } from '../components/size-studio/DisplayModeSettings';
 import { AdminOverview } from '../components/size-studio/AdminOverview';
 
 export const loader = async ({ request }: LoaderFunctionArgs) => {
   const { admin } = await authenticate.admin(request);
   const installed = await hasDefinition(admin);
   const data = installed ? await getCharts(admin) : { charts: [] as Chart[], truncated: false };
-  return { installed, ...data };
+  const display = await getDisplayMode(admin).then(mode => ({ mode, error: null })).catch((error: unknown) => ({ mode: null, error: error instanceof Error ? error.message : 'Could not read storefront display mode.' }));
+  return { installed, ...data, display };
 };
 
 export const action = async ({ request }: ActionFunctionArgs) => {
@@ -37,6 +39,10 @@ export const action = async ({ request }: ActionFunctionArgs) => {
   const form = await request.formData();
   const intent = String(form.get('intent') || '');
   try {
+    if (intent === 'save-display-mode') {
+      const mode = await saveDisplayMode(admin, String(form.get('mode') || ''));
+      return { ok: 'Storefront display preference saved.', displayMode: mode };
+    }
     if (intent === 'setup') {
       await installDefinition(admin);
       return { ok: 'Size chart library is ready.' };
@@ -163,7 +169,7 @@ export function HydrateFallback() {
 }
 
 export default function SizeChartsPage() {
-  const { installed, charts, truncated } = useLoaderData<typeof loader>();
+  const { installed, charts, truncated, display } = useLoaderData<typeof loader>();
   const actionData = useActionData<typeof action>();
   const navigation = useNavigation();
   const shopify = useAppBridge();
@@ -411,6 +417,7 @@ export default function SizeChartsPage() {
         </section>}
       </> : screen === 'library' ? <>
         <AdminOverview charts={charts} />
+        <DisplayModeSettings mode={display.mode} error={display.error} />
         <div className="bs-v11-summary"><div><span className="bs-v11-big">{charts.length}</span><span className="bs-v11-muted">Saved charts</span></div><span className="bs-v11-small">Measurements in inches</span></div>
         <div className="bs-v11-library">
           <div className="bs-v11-search-row"><label htmlFor="bs-v11-search">Find a size chart</label><input id="bs-v11-search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search charts..." /><button type="button" className="bs-v11-btn subtle" disabled={usageFetcher.state !== 'idle'} onClick={() => usageFetcher.load('/app/chart-usage')} aria-label="Refresh product assignment counts">↻ Refresh counts</button></div>
@@ -572,7 +579,7 @@ export default function SizeChartsPage() {
               <div className="bs-v11-bottom"><p className="bs-v11-muted" aria-live="polite">{saveIssue || (active ? 'Updates will appear on every product using this chart.' : 'Save first, then select products.')}</p><button disabled={busy || Boolean(saveIssue)} type="submit" className="bs-v11-btn primary">{busy ? 'Saving…' : active ? 'Save changes' : 'Save and choose products →'}</button></div>
             </Form>
           </div>
-          <div className="bs-v11-preview-card"><div className="bs-v11-preview-card-heading"><h2>Customer preview</h2><button className="bs-v11-btn subtle" type="button" aria-expanded={showPreview} aria-controls="bs-v11-customer-preview" onClick={() => setShowPreview((p) => !p)}>{showPreview ? 'Hide preview' : 'Show preview'}</button></div>{showPreview && <div id="bs-v11-customer-preview"><ChartPreview draft={draft} productTitle={selectedProducts[0]?.title}/></div>}</div>
+          <div className="bs-v11-preview-card"><div className="bs-v11-preview-card-heading"><h2>Customer preview</h2><button className="bs-v11-btn subtle" type="button" aria-expanded={showPreview} aria-controls="bs-v11-customer-preview" onClick={() => setShowPreview((p) => !p)}>{showPreview ? 'Hide preview' : 'Show preview'}</button></div>{showPreview && <div id="bs-v11-customer-preview"><ChartPreview draft={draft} productTitle={(selectedProducts[0] || savedAssignments?.products[0] || usage?.products[active?.handle || '']?.[0])?.title} productImage={(selectedProducts[0] || savedAssignments?.products[0] || usage?.products[active?.handle || '']?.[0])?.image} initialMode={display.mode === 'drawer' ? 'drawer' : 'modal'}/></div>}</div>
         </div> : <div className="bs-v11-products">
           <h2>Choose products</h2><p className="bs-v11-muted">Search your Shopify catalogue, select products, and assign <strong>{active?.name}</strong>. No product handles or URLs needed.</p>
           <section aria-label="Products already assigned to this chart" className="bs-v11-assigned-products">
